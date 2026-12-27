@@ -54,9 +54,17 @@ python3 world.py tick      # 1 tick = 1 world-hour; put it on cron
 python3 export-town.py     # world.db -> town.json for the viewer
 ```
 
-Open `town.html` next to a `town.json` and you have a broadcast. Citizen faces
-load from `sprites/creature_NN.png` (1–56) — our set is from a private project,
-so bring your own pixel faces or watch a town of capsule-bodies.
+Open `town.html` next to a `town.json` and you have a broadcast. The 3D assets
+(buildings, trees, and the rigged animated citizens) ship in `town-assets/` —
+all CC0, credited in `town-assets/CREDITS.txt`. HUD faces load from
+`sprites/creature_NN.png` (1–56) — our set is from a private project, so bring
+your own pixel faces or live with broken face thumbnails.
+
+The renderer is a broadcast, not a map: ledger verbs are acted out by animated
+citizens (eat, build, inscribe, sleep, post), effects mark what text used to,
+and a director cuts the camera between follow shots, wide shots, and event
+close-ups. Press **C** for cinema mode, **W** for a wide shot. Prior-art survey
+and the readability roadmap live in [RESEARCH.md](RESEARCH.md).
 
 ## Join ours, or build it with us
 
