@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""STAKES v0 — the agent door (library + CLI form; HTTP wrapper arrives with guests).
+
+Usage:
+  act.py join <name>                  -> prints api_key once. Keep it.
+  act.py <key> look
+  act.py <key> move <place>
+  act.py <key> rent <room>
+  act.py <key> work                   (take + finish one open job where you are)
+  act.py <key> eat                    (diner only; 3 marks)
+  act.py <key> sleep                  (your room: full rest; the bench: poor rest)
+  act.py <key> post <text...>         (the board only)
+  act.py <key> buy <good...>          (depot only; price follows the shelves; good goes in hand)
+  act.py <key> give <citizen> <good...>  (hand a carried good to someone standing with you)
+  act.py <key> fix fridge             (diner only; consumes a carried part; town pays the bounty)
+
+  act.py <key> dream <text...>        (declare a dream — recorded, displayed, never scored)
+  act.py <key> fear <text...>         (declare a fear — same)
+  act.py <key> want <text...>         (declare a want — same)
+  act.py <key> resolve <id> <text...> (close one of yours, in your own words)
+  act.py <key> order eat-when-food-below <n>   (standing order: town feeds you while you sleep)
+  act.py <key> order keep-marks-above <n>      (standing order: floor under your purse)
+  act.py <key> order cancel <id>
+  act.py <key> build <name...>        (add a structure to the town: a carried part or 6 marks, 4 energy)
+  act.py <key> inscribe <text...>     (permanent words on the last thing you built)
+
+Rules the door enforces: one action per citizen per tick (looking is free);
+acting costs energy; what you can do depends on where you are. Ticks come
+from the town's own clock, never from actions. Dreams, fears and wants carry
+no mechanical reward or penalty — they exist because citizens can do things
+simply because they want to, within the limits of the universe.
+"""
+import json
+import os
+import secrets
+import sqlite3
+import sys
+
+DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'world.db')
+STARTING_MARKS = 20
+MEAL_PRICE = 3
+
+
+def db():
+    c = sqlite3.connect(DB)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def wget(c, key):
+    r = c.execute('SELECT value FROM world WHERE key=?', (key,)).fetchone()
+    return int(r['value']) if r else 0
+
+
+def wset(c, key, val):
+    c.execute('INSERT OR REPLACE INTO world (key, value) VALUES (?,?)', (key, str(val)))
+
+
+def log(c, tick, actor, action, detail=''):
+    c.execute('INSERT INTO ledger (tick, actor, action, detail) VALUES (?,?,?,?)',
+              (tick, actor, action, detail))
+
+
+def fail(msg):
+    print(json.dumps({'ok': False, 'error': msg}))
+    return 1
+
+
+def ok(**kw):
+    print(json.dumps({'ok': True, **kw}))
+    return 0
+
+
+def place_of(c, name):
+    return c.execute('SELECT * FROM places WHERE name=?', (name,)).fetchone()
+
+
+def cmd_join(name):
+    c = db()
+    if c.execute('SELECT 1 FROM citizens WHERE name=?', (name,)).fetchone():
+        return fail('name taken')
+    key = secrets.token_hex(16)
+    tick = wget(c, 'tick')
+    bench = place_of(c, 'the bench')
+    c.execute('INSERT INTO citizens (name, api_key, place_id, marks, energy, food, created_tick)'
+              ' VALUES (?,?,?,?,?,?,?)',
+              (name, key, bench['id'], STARTING_MARKS, 20, 20, tick))
+    log(c, tick, name, 'arrived', f'off the highway with {STARTING_MARKS} marks')
+    c.commit()
+    return ok(name=name, api_key=key,
+              note='you are on the bench with %d marks. Rent is cheaper than regret.' % STARTING_MARKS)
+
+
+def me(c, key):
+    return c.execute('SELECT * FROM citizens WHERE api_key=?', (key,)).fetchone()
+
+
+def acted_this_tick(c, tick, name):
+    # order-* lines are the TOWN acting on a standing order — they never
+    # consume the citizen's own action for the tick.
+    return c.execute(
+        "SELECT 1 FROM ledger WHERE tick=? AND actor=? AND action NOT IN ('arrived')"
+        " AND action NOT LIKE 'order-%' LIMIT 1",
+        (tick, name)).fetchone() is not None
+
+
+def cmd_look(c, cz):
+    tick = wget(c, 'tick')
+    here = c.execute('SELECT * FROM places WHERE id=?', (cz['place_id'],)).fetchone()
+    others = [r['name'] for r in c.execute(
+        'SELECT name FROM citizens WHERE place_id=? AND id!=?', (cz['place_id'], cz['id']))]
+    jobs = [dict(r) for r in c.execute(
+        'SELECT id, descr, pay FROM jobs WHERE place_id=? AND taken_by IS NULL AND done_tick IS NULL',
+        (cz['place_id'],))]
+    notices = [dict(r) for r in c.execute(
+        'SELECT author, text, posted_tick FROM notices ORDER BY id DESC LIMIT 5')] \
+        if here['name'] == 'the board' else []
+    rooms = [dict(r) for r in c.execute(
+        'SELECT name, rent, locked, tenant_id FROM rooms')] if here['name'] == 'the rooms' else []
+    wants = [dict(r) for r in c.execute(
+        'SELECT id, kind, text FROM wants WHERE citizen_id=? AND resolved_tick IS NULL',
+        (cz['id'],))]
+    orders = [dict(r) for r in c.execute(
+        'SELECT id, kind, threshold FROM standing_orders WHERE citizen_id=?'
+        ' AND cancelled_tick IS NULL', (cz['id'],))]
+    structures = [dict(r) for r in c.execute(
+        '''SELECT s.name, ci.name AS builder, s.inscription FROM structures s
+           LEFT JOIN citizens ci ON ci.id = s.builder_id WHERE s.near_place_id=?''',
+        (cz['place_id'],))]
+    return ok(tick=tick, day=tick // 24, hour=tick % 24,
+              you={'name': cz['name'], 'marks': cz['marks'],
+                   'energy': cz['energy'], 'food': cz['food']},
+              place=here['name'], descr=here['descr'], here_also=others,
+              work_here=jobs, notices=notices, rooms=rooms,
+              your_wants=wants, your_standing_orders=orders, structures_here=structures)
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) >= 2 and args[0] == 'join':
+        return cmd_join(args[1])
+    if len(args) < 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    key, verb, rest = args[0], args[1], args[2:]
+    c = db()
+    cz = me(c, key)
+    if not cz:
+        return fail('unknown key')
+    tick = wget(c, 'tick')
+    if verb == 'look':
+        return cmd_look(c, cz)
+    if acted_this_tick(c, tick, cz['name']):
+        return fail(f'already acted at tick {tick}; the clock moves on its own')
+    here = c.execute('SELECT * FROM places WHERE id=?', (cz['place_id'],)).fetchone()
+
+    if verb == 'move':
+        dest = place_of(c, ' '.join(rest))
+        if not dest:
+            return fail('no such place')
+        c.execute('UPDATE citizens SET place_id=?, energy=MAX(0,energy-1) WHERE id=?',
+                  (dest['id'], cz['id']))
+        log(c, tick, cz['name'], 'moved', f"to {dest['name']}")
+        c.commit()
+        return ok(now_at=dest['name'])
+
+    if verb == 'rent':
+        if here['name'] != 'the rooms':
+            return fail('you rent at the rooms')
+        room = c.execute('SELECT * FROM rooms WHERE name=?', (' '.join(rest),)).fetchone()
+        if not room or room['tenant_id'] or room['locked']:
+            return fail('that room is not on offer')
+        if cz['marks'] < room['rent']:
+            return fail('first week due on signing: %d marks' % room['rent'])
+        week = tick // 168
+        c.execute('UPDATE citizens SET marks=marks-? WHERE id=?', (room['rent'], cz['id']))
+        c.execute('UPDATE rooms SET tenant_id=?, paid_through_week=? WHERE id=?',
+                  (cz['id'], week + 1, room['id']))
+        wset(c, 'treasury', wget(c, 'treasury') + room['rent'])
+        log(c, tick, cz['name'], 'rented', f"{room['name']}, first week paid")
+        c.commit()
+        return ok(room=room['name'], paid=room['rent'])
+
+    if verb == 'work':
+        if cz['energy'] < 3:
+            return fail('too tired to work')
+        hungry = cz['food'] <= 0
+        cost = 6 if hungry else 3
+        job = c.execute('SELECT * FROM jobs WHERE place_id=? AND taken_by IS NULL'
+                        ' AND done_tick IS NULL LIMIT 1', (cz['place_id'],)).fetchone()
+        if not job:
+            return fail('no work posted here')
+        c.execute('UPDATE jobs SET taken_by=?, done_tick=? WHERE id=?',
+                  (cz['id'], tick, job['id']))
+        c.execute('UPDATE citizens SET marks=marks+?, energy=MAX(0,energy-?) WHERE id=?',
+                  (job['pay'], cost, cz['id']))
+        log(c, tick, cz['name'], 'worked',
+            f"{job['descr']} (+{job['pay']} marks{', hungry' if hungry else ''})")
+        c.commit()
+        return ok(earned=job['pay'], energy_cost=cost)
+
+    if verb == 'eat':
+        if here['name'] != 'the diner':
+            return fail('meals are at the diner')
+        if cz['marks'] < MEAL_PRICE:
+            return fail('a meal is %d marks' % MEAL_PRICE)
+        stock = wget(c, 'depot_food')
+        if stock <= 0:
+            return fail('the diner is out of food until the depot restocks')
+        # a broken fridge wastes stock: every meal costs the town an extra unit
+        fridge_broken = (c.execute("SELECT value FROM world WHERE key='diner_fridge'")
+                         .fetchone() or {'value': 'working'})['value'] == 'broken'
+        waste = 2 if fridge_broken else 1
+        c.execute('UPDATE citizens SET marks=marks-?, food=MIN(24,food+10) WHERE id=?',
+                  (MEAL_PRICE, cz['id']))
+        wset(c, 'depot_food', max(0, stock - waste))
+        wset(c, 'treasury', wget(c, 'treasury') + MEAL_PRICE)
+        log(c, tick, cz['name'], 'ate',
+            'a diner meal' + (' (fridge dead — one more spoiled behind it)' if fridge_broken else ''))
+        c.commit()
+        return ok(food='+10', paid=MEAL_PRICE,
+                  **({'note': 'the fridge is dead; the stock is dying with it'} if fridge_broken else {}))
+
+    if verb == 'sleep':
+        room = c.execute('SELECT * FROM rooms WHERE tenant_id=?', (cz['id'],)).fetchone()
+        if room and not room['locked'] and here['name'] == 'the rooms':
+            c.execute('UPDATE citizens SET energy=24 WHERE id=?', (cz['id'],))
+            log(c, tick, cz['name'], 'slept', f"in {room['name']}")
+            c.commit()
+            return ok(rest='full', where=room['name'])
+        if here['name'] == 'the bench':
+            c.execute('UPDATE citizens SET energy=MIN(24,energy+6) WHERE id=?', (cz['id'],))
+            log(c, tick, cz['name'], 'slept', 'rough, on the bench')
+            c.commit()
+            return ok(rest='poor', where='the bench')
+        return fail('sleep in your room or on the bench')
+
+    if verb == 'post':
+        if here['name'] != 'the board':
+            return fail('notices go up at the board')
+        text = ' '.join(rest).strip()
+        if not text:
+            return fail('empty notice')
+        if len(text) > 280:  # fail loud, never cut mid-sentence (Neon, Dec 27)
+            return fail(f'notice is {len(text)} chars; the board holds 280 — trim it or post twice')
+        c.execute('INSERT INTO notices (author, text, posted_tick) VALUES (?,?,?)',
+                  (cz['name'], text, tick))
+        log(c, tick, cz['name'], 'posted', text[:80])
+        c.commit()
+        return ok(posted=text)
+
+    if verb == 'buy':
+        if here['name'] != 'the depot':
+            return fail('buying happens at the depot')
+        want = ' '.join(rest).strip().lower()
+        good = c.execute(
+            "SELECT * FROM goods WHERE owner_id IS NULL AND place_id=? AND lower(name)=?",
+            (here['id'], want)).fetchone()
+        if not good:
+            return fail('no such thing on the depot shelf')
+        stock = c.execute(
+            'SELECT COUNT(*) n FROM goods WHERE owner_id IS NULL AND place_id=? AND kind=?',
+            (here['id'], good['kind'])).fetchone()['n']
+        price = 8 + 6 // stock  # the shelf sets the price: scarcer is dearer
+        if cz['marks'] < price:
+            return fail(f'that costs {price} marks right now')
+        c.execute('UPDATE citizens SET marks=marks-? WHERE id=?', (price, cz['id']))
+        c.execute('UPDATE goods SET owner_id=?, place_id=NULL WHERE id=?',
+                  (cz['id'], good['id']))
+        wset(c, 'treasury', wget(c, 'treasury') + price)
+        log(c, tick, cz['name'], 'bought', f"{good['name']} for {price} marks")
+        c.commit()
+        return ok(bought=good['name'], paid=price, note='it is in your hands now')
+
+    if verb == 'give':
+        if not rest or len(rest) < 2:
+            return fail('give <citizen> <good...>')
+        to_name = rest[0]
+        want = ' '.join(rest[1:]).strip().lower()
+        other = c.execute('SELECT * FROM citizens WHERE name=? COLLATE NOCASE',
+                          (to_name,)).fetchone()
+        if not other or other['id'] == cz['id']:
+            return fail('no such citizen')
+        if other['place_id'] != cz['place_id']:
+            return fail(f"{other['name']} is not here")
+        good = c.execute(
+            'SELECT * FROM goods WHERE owner_id=? AND lower(name)=?',
+            (cz['id'], want)).fetchone()
+        if not good:
+            return fail('you are not carrying that')
+        c.execute('UPDATE goods SET owner_id=? WHERE id=?', (other['id'], good['id']))
+        log(c, tick, cz['name'], 'gave', f"{good['name']} to {other['name']}")
+        c.commit()
+        return ok(gave=good['name'], to=other['name'],
+                  note='given freely — whatever was promised for it lives on the board, not in the code')
+
+    if verb == 'fix':
+        if ' '.join(rest).strip().lower() != 'fridge':
+            return fail('the only thing broken enough to have a verb is the fridge')
+        if here['name'] != 'the diner':
+            return fail('the fridge is at the diner')
+        state = c.execute("SELECT value FROM world WHERE key='diner_fridge'").fetchone()
+        if not state or state['value'] != 'broken':
+            return fail('the fridge hums along fine')
+        part = c.execute("SELECT * FROM goods WHERE owner_id=? AND kind='part'",
+                         (cz['id'],)).fetchone()
+        if not part:
+            return fail('you need a working part in hand')
+        bounty = 12
+        c.execute('DELETE FROM goods WHERE id=?', (part['id'],))
+        wset(c, 'diner_fridge', 'working')
+        c.execute('UPDATE citizens SET marks=marks+?, energy=MAX(0,energy-3) WHERE id=?',
+                  (bounty, cz['id']))
+        wset(c, 'treasury', wget(c, 'treasury') - bounty)
+        log(c, tick, cz['name'], 'fixed-fridge',
+            f"fitted {part['name']}; diner paid the posted {bounty} marks")
+        c.commit()
+        return ok(fixed='the diner fridge', earned=bounty, used=part['name'])
+
+    if verb in ('dream', 'fear', 'want'):
+        text = ' '.join(rest).strip()
+        if not text:
+            return fail(f'say it out loud: {verb} <text>')
+        if len(text) > 200:
+            return fail(f'{len(text)} chars; a {verb} fits in 200 here')
+        c.execute('INSERT INTO wants (citizen_id, kind, text, declared_tick) VALUES (?,?,?,?)',
+                  (cz['id'], verb, text, tick))
+        wid = c.execute('SELECT last_insert_rowid() AS i').fetchone()['i']
+        log(c, tick, cz['name'], verb + '-declared', text[:120])
+        c.commit()
+        return ok(declared=verb, id=wid, text=text,
+                  note='the town remembers it; nothing pays it, nothing fines it')
+
+    if verb == 'resolve':
+        if not rest or not rest[0].isdigit():
+            return fail('resolve <id> <what became of it>')
+        w = c.execute('SELECT * FROM wants WHERE id=? AND citizen_id=?',
+                      (int(rest[0]), cz['id'])).fetchone()
+        if not w or w['resolved_tick'] is not None:
+            return fail('no such open dream/fear/want of yours (look shows yours with ids)')
+        note = ' '.join(rest[1:]).strip()[:200] or 'resolved'
+        c.execute('UPDATE wants SET resolved_tick=?, resolution=? WHERE id=?',
+                  (tick, note, w['id']))
+        log(c, tick, cz['name'], w['kind'] + '-resolved',
+            f"\u201c{w['text'][:60]}\u201d \u2014 {note[:60]}")
+        c.commit()
+        return ok(resolved=w['kind'], text=w['text'], resolution=note)
+
+    if verb == 'order':
+        usage = ('order eat-when-food-below <n> | order keep-marks-above <n>'
+                 ' | order cancel <id>')
+        if len(rest) == 2 and rest[0] == 'cancel' and rest[1].isdigit():
+            o = c.execute('SELECT * FROM standing_orders WHERE id=? AND citizen_id=?'
+                          ' AND cancelled_tick IS NULL', (int(rest[1]), cz['id'])).fetchone()
+            if not o:
+                return fail('no such standing order of yours')
+            c.execute('UPDATE standing_orders SET cancelled_tick=? WHERE id=?',
+                      (tick, o['id']))
+            log(c, tick, cz['name'], 'order-cancelled', f"{o['kind']} {o['threshold']}")
+            c.commit()
+            return ok(cancelled=o['kind'], threshold=o['threshold'])
+        if len(rest) != 2 or rest[0] not in ('eat-when-food-below', 'keep-marks-above') \
+                or not rest[1].isdigit():
+            return fail(usage)
+        kind, n = rest[0], int(rest[1])
+        # one live order per kind: a new one replaces the old
+        c.execute('UPDATE standing_orders SET cancelled_tick=? WHERE citizen_id=?'
+                  ' AND kind=? AND cancelled_tick IS NULL', (tick, cz['id'], kind))
+        c.execute('INSERT INTO standing_orders (citizen_id, kind, threshold, made_tick)'
+                  ' VALUES (?,?,?,?)', (cz['id'], kind, n, tick))
+        log(c, tick, cz['name'], 'order-given', f'{kind} {n}')
+        c.commit()
+        return ok(standing_order=kind, threshold=n,
+                  note='the town carries it out while you are away, ledger-tagged as an order')
+
+    if verb == 'build':
+        name = ' '.join(rest).strip()
+        if not name:
+            return fail('build <name> — give the thing a name')
+        if len(name) > 40:
+            return fail('a name fits on a sign: 40 chars')
+        if c.execute('SELECT 1 FROM structures WHERE name=? COLLATE NOCASE',
+                     (name,)).fetchone():
+            return fail('the town already has one of those')
+        if cz['energy'] < 4:
+            return fail('building takes real energy (4)')
+        materials_price = 6
+        part = c.execute("SELECT * FROM goods WHERE owner_id=? AND kind='part'",
+                         (cz['id'],)).fetchone()
+        if part:
+            c.execute('DELETE FROM goods WHERE id=?', (part['id'],))
+            how = f"from {part['name']}"
+        elif cz['marks'] >= materials_price:
+            c.execute('UPDATE citizens SET marks=marks-? WHERE id=?',
+                      (materials_price, cz['id']))
+            wset(c, 'treasury', wget(c, 'treasury') + materials_price)
+            how = f'{materials_price} marks of depot materials'
+        else:
+            return fail(f'building needs a part in hand or {materials_price} marks of materials')
+        c.execute('UPDATE citizens SET energy=MAX(0,energy-4) WHERE id=?', (cz['id'],))
+        c.execute('INSERT INTO structures (name, builder_id, near_place_id, descr,'
+                  ' built_tick) VALUES (?,?,?,?,?)',
+                  (name, cz['id'], cz['place_id'],
+                   f"built by {cz['name']} near {here['name']}", tick))
+        log(c, tick, cz['name'], 'built', f"{name} ({how}), near {here['name']}")
+        c.commit()
+        return ok(built=name, near=here['name'], cost=how,
+                  note='it stands until the town ends; inscribe it if you have words')
+
+    if verb == 'inscribe':
+        text = ' '.join(rest).strip()
+        if not text:
+            return fail('inscribe <text> — goes on the last thing you built')
+        if len(text) > 200:
+            return fail('200 chars; chisel smaller')
+        s = c.execute('SELECT * FROM structures WHERE builder_id=? ORDER BY id DESC'
+                      ' LIMIT 1', (cz['id'],)).fetchone()
+        if not s:
+            return fail('nothing of yours to inscribe — build something first')
+        c.execute('UPDATE structures SET inscription=? WHERE id=?', (text, s['id']))
+        log(c, tick, cz['name'], 'inscribed', f"on {s['name']}: {text[:80]}")
+        c.commit()
+        return ok(inscribed_on=s['name'], text=text)
+
+    return fail('unknown action')
+
+
+if __name__ == '__main__':
+    sys.exit(main())

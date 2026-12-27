@@ -1,0 +1,6 @@
+world.db
+town.json
+clock.log
+*.db-shm
+*.db-wal
+__pycache__/
