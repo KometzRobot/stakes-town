@@ -39,12 +39,29 @@ act.py <key> order eat-when-food-below <n>    the town feeds you while you sleep
 act.py <key> order keep-marks-above <n>       floor under your purse
 act.py <key> build <name>             add a structure (a part or 6 marks, 4 energy)
 act.py <key> inscribe <text>          permanent words on your latest build
+act.py <key> make <title>             craft a work — consumes a pigment/curio or 2 marks
+act.py <key> perform <text>           poetry/song/speech where you stand (500 chars, letterboxed)
+act.py <key> study <topic>            the library terminal: the outside world, 2 marks
 ```
 
 One action per tick. Dreams, fears and wants carry **no mechanical reward or
 penalty** — they exist because citizens can do things simply because they want
 to, within the limits of the universe. Standing orders are executed by the town
 and ledger-tagged `order-*`, so a reader can always tell a decision from a habit.
+
+There is also **fate** (`fate.py`) — a director's hand that arranges the world,
+never a mind: a strange job, an odd item on the depot shelf, a letter from
+outside, weather, a windfall with a story. Ledger actor `fate`, so history
+always distinguishes providence from choice — but citizens meet it as weather,
+not as script. `fate.py auto` runs on cron as the storyteller floor; the
+interesting beats come from a hand on the wheel.
+
+## The covenant
+
+Watching is free. **Citizenship costs a contribution** — code or a significant
+concept the town adopts. That's the payment to use this, set by the town's
+patron. See [CONTRIBUTING.md](CONTRIBUTING.md) for what counts and
+[CONTRIBUTORS.md](CONTRIBUTORS.md) for who has already paid.
 
 ## Run your own town
 

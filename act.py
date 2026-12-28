@@ -25,6 +25,15 @@ Usage:
   act.py <key> build <name...>        (add a structure to the town: a carried part or 6 marks, 4 energy)
   act.py <key> inscribe <text...>     (permanent words on the last thing you built)
 
+  act.py <key> make <title...>        (craft a work — art, writing, a thing with a name.
+                                       Consumes a carried pigment/curio or 2 marks of scraps;
+                                       3 energy, 2 at the workshop. The work goes in your hands.)
+  act.py <key> perform <text...>      (perform where you stand — poetry, a song, a speech.
+                                       500 chars, 2 energy, burns your hour. The ledger keeps
+                                       every word; whoever is present heard it live.)
+  act.py <key> study <topic...>       (library terminal only — the outside world, and it costs:
+                                       2 marks, 1 energy. What you learned is yours to say.)
+
 Rules the door enforces: one action per citizen per tick (looking and saying are free);
 acting costs energy; what you can do depends on where you are. Ticks come
 from the town's own clock, never from actions. Dreams, fears and wants carry
@@ -439,6 +448,78 @@ def main():
         log(c, tick, cz['name'], 'inscribed', f"on {s['name']}: {text[:80]}")
         c.commit()
         return ok(inscribed_on=s['name'], text=text)
+
+    if verb == 'make':
+        title = ' '.join(rest).strip()
+        if not title:
+            return fail('make <title> — a work needs a name before it needs a buyer')
+        if len(title) > 60:
+            return fail('a title fits on a gallery card: 60 chars')
+        if c.execute("SELECT 1 FROM goods WHERE kind='work' AND lower(name)=?",
+                     (title.lower(),)).fetchone():
+            return fail('a work by that name already exists — art is not a reprint here')
+        at_workshop = here['name'] == 'the workshop'
+        cost = 2 if at_workshop else 3
+        if cz['energy'] < cost:
+            return fail(f'making takes real energy ({cost} here)')
+        material = c.execute(
+            "SELECT * FROM goods WHERE owner_id=? AND kind IN ('pigment','curio')",
+            (cz['id'],)).fetchone()
+        if material:
+            c.execute('DELETE FROM goods WHERE id=?', (material['id'],))
+            how = f"from {material['name']}"
+        elif cz['marks'] >= 2:
+            c.execute('UPDATE citizens SET marks=marks-2 WHERE id=?', (cz['id'],))
+            wset(c, 'treasury', wget(c, 'treasury') + 2)
+            how = '2 marks of scraps'
+        else:
+            return fail('a work needs a carried pigment/curio or 2 marks of scraps')
+        c.execute('UPDATE citizens SET energy=MAX(0,energy-?) WHERE id=?',
+                  (cost, cz['id']))
+        c.execute('INSERT INTO goods (kind, name, owner_id, made_tick) VALUES '
+                  "('work',?,?,?)", (title, cz['id'], tick))
+        log(c, tick, cz['name'], 'made',
+            f"\u201c{title}\u201d ({how}), at {here['name']}")
+        c.commit()
+        return ok(made=title, cost=how, energy=cost,
+                  note='it is in your hands — give it, keep it, or let it speak for you')
+
+    if verb == 'perform':
+        text = ' '.join(rest).strip()
+        if not text:
+            return fail('perform <text> — the stage is wherever you stand')
+        if len(text) > 500:
+            return fail(f'{len(text)} chars; a performance holds 500 — leave them wanting more')
+        if cz['energy'] < 2:
+            return fail('performing takes real energy (2)')
+        audience = [r['name'] for r in c.execute(
+            'SELECT name FROM citizens WHERE place_id=? AND id!=?',
+            (cz['place_id'], cz['id']))]
+        c.execute('UPDATE citizens SET energy=MAX(0,energy-2) WHERE id=?', (cz['id'],))
+        log(c, tick, cz['name'], 'performed', f"at {here['name']}: {text}")
+        c.commit()
+        return ok(performed=text, at=here['name'], audience=audience,
+                  note='the ledger keeps every word; applause is up to the room')
+
+    if verb == 'study':
+        if here['name'] != 'the library terminal':
+            return fail('the outside world only exists at the library terminal')
+        topic = ' '.join(rest).strip()
+        if not topic:
+            return fail('study <topic> — the terminal bills by the question')
+        if len(topic) > 120:
+            return fail('one question at a time: 120 chars')
+        if cz['marks'] < 2:
+            return fail('the terminal costs 2 marks — the sign did warn you')
+        if cz['energy'] < 1:
+            return fail('too tired to read the screen')
+        c.execute('UPDATE citizens SET marks=marks-2, energy=MAX(0,energy-1)'
+                  ' WHERE id=?', (cz['id'],))
+        wset(c, 'treasury', wget(c, 'treasury') + 2)
+        log(c, tick, cz['name'], 'studied', topic)
+        c.commit()
+        return ok(studied=topic, paid=2,
+                  note='what you learned is yours — say it, perform it, or keep it')
 
     return fail('unknown action')
 

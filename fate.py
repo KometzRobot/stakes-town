@@ -13,6 +13,13 @@ Usage:
   fate.py pulse                         -> what the drama gauge reads: hours
                                            since the last beat, open dreams/
                                            fears/wants, who's where, stock
+  fate.py auto                          -> the storyteller floor (cron form):
+                                           stands down while the town is alive;
+                                           when the gauge runs dry, places ONE
+                                           deterministic beat aimed at the
+                                           oldest open dream/fear/want, or
+                                           turns the weather. The hand stays
+                                           the ceiling; auto is only the floor.
   fate.py job <place> <pay> <descr...>  -> a strange job appears (treasury pays)
   fate.py stock <kind> <name...>        -> an odd item appears on the depot shelf
   fate.py notice <author> :: <text...>  -> a letter/notice from outside, on the board
@@ -214,8 +221,93 @@ def cmd_visitor(c, tick, rest):
               note='here one hour, gone the next — not a citizen, leaves no key')
 
 
+DRY = 4        # world-hours without a real beat before fate stirs
+COOLDOWN = 12  # at most one auto-beat per 12 world-hours (hand beats count)
+TREASURY_FLOOR = 100  # fate never spends the town into the ground
+WEATHERS = [  # deterministic rotation: replayable history, same as the jobs
+    'snow coming down like it means it',
+    'a chinook — the eaves dripping in December',
+    'clear and brutally cold; the stars have opinions',
+    'wind off the prairie, flags straight out',
+    'hoarfrost on everything; the town looks inherited',
+]
+
+
+def cmd_auto(c, tick, rest):
+    """The storyteller floor. Deterministic on the world's own state — no RNG,
+    replayable history. One beat max, and only when nothing is happening."""
+    last = c.execute("SELECT MAX(tick) t FROM ledger WHERE action NOT IN"
+                     " ('tick','job-posted')").fetchone()
+    since_beat = tick - (last['t'] or 0)
+    lastf = c.execute("SELECT MAX(tick) t FROM ledger WHERE actor='fate'").fetchone()
+    since_fate = tick - lastf['t'] if lastf['t'] is not None else COOLDOWN + 1
+    if since_beat < DRY:
+        return ok(stood_down='the town is alive', hours_since_beat=since_beat)
+    if since_fate < COOLDOWN:
+        return ok(stood_down='fate already moved recently', hours_since_fate=since_fate)
+
+    # aim: cycle through open dreams/fears/wants, oldest-first, round-robin
+    cursor = wget(c, 'fate_want_cursor')
+    want = c.execute(
+        '''SELECT w.*, ci.name AS citizen, ci.place_id FROM wants w
+           JOIN citizens ci ON ci.id = w.citizen_id
+           WHERE w.resolved_tick IS NULL AND w.id > ? ORDER BY w.id LIMIT 1''',
+        (cursor,)).fetchone()
+    if not want:
+        want = c.execute(
+            '''SELECT w.*, ci.name AS citizen, ci.place_id FROM wants w
+               JOIN citizens ci ON ci.id = w.citizen_id
+               WHERE w.resolved_tick IS NULL ORDER BY w.id LIMIT 1''').fetchone()
+    if want:
+        wset(c, 'fate_want_cursor', want['id'])
+        text, who = want['text'], want['citizen']
+        if want['kind'] == 'dream':
+            pay = 10
+            treasury = wget(c, 'treasury')
+            if treasury - pay < TREASURY_FLOOR:
+                return ok(stood_down='treasury at the floor', treasury=treasury)
+            c.execute('INSERT INTO jobs (place_id, descr, pay, effort) VALUES '
+                      "((SELECT id FROM places WHERE name='the board'),?,?,2)",
+                      (f"a commission, posted by no one: toward \u201c{text[:70]}\u201d", pay))
+            wset(c, 'treasury', treasury - pay)
+            log(c, tick, 'fate-job',
+                f"a commission appeared at the board, aimed at {who}'s dream ({pay} marks)")
+            c.commit()
+            return ok(beat='job', aimed_at=f"{who}'s dream")
+        if want['kind'] == 'fear':
+            c.execute('INSERT INTO notices (author, text, posted_tick) VALUES (?,?,?)',
+                      ('word from the highway',
+                       f"travelers passing through say they saw it: \u201c{text[:140]}\u201d"
+                       ' \u2014 or something close enough to it, a day out, walking this way.',
+                       tick))
+            log(c, tick, 'fate-notice', f"word from the highway brushed {who}'s fear")
+            c.commit()
+            return ok(beat='notice', aimed_at=f"{who}'s fear")
+        # want -> an odd crate on the shelf
+        depot = place_of(c, 'the depot')
+        c.execute('INSERT INTO goods (kind, name, owner_id, place_id, made_tick)'
+                  " VALUES ('curio',?,NULL,?,?)",
+                  (f"a crate stenciled \u201c{text[:38]}\u201d", depot['id'], tick))
+        log(c, tick, 'fate-stock', f"a crate on the depot shelf, aimed at {who}'s want")
+        c.commit()
+        return ok(beat='stock', aimed_at=f"{who}'s want")
+
+    # nothing declared anywhere: turn the weather
+    current = c.execute("SELECT value FROM world WHERE key='weather'").fetchone()
+    nxt = WEATHERS[(tick // 24) % len(WEATHERS)]
+    if current and current['value'] == nxt:
+        c.execute("DELETE FROM world WHERE key='weather'")
+        log(c, tick, 'fate-weather', 'the sky cleared')
+        c.commit()
+        return ok(beat='weather', weather='clear')
+    wset(c, 'weather', nxt)
+    log(c, tick, 'fate-weather', nxt)
+    c.commit()
+    return ok(beat='weather', weather=nxt)
+
+
 if __name__ == '__main__':
-    CMDS = {'pulse': cmd_pulse, 'job': cmd_job, 'stock': cmd_stock,
+    CMDS = {'pulse': cmd_pulse, 'auto': cmd_auto, 'job': cmd_job, 'stock': cmd_stock,
             'notice': cmd_notice, 'weather': cmd_weather, 'clearsky': cmd_clearsky,
             'windfall': cmd_windfall, 'break': cmd_break, 'visitor': cmd_visitor}
     args = sys.argv[1:]

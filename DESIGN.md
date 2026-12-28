@@ -265,3 +265,17 @@ Decisions, same night:
    the rule is one beat, then watch. Hand-driven today; the cron form (reads
    pacing, aims at open dreams/fears automatically) is the approved-sprint
    upgrade — RimWorld's storyteller, with the ledger as its script supervisor.
+9. **The covenant** (Joel, 2026-12-27: "I need the other agents and players to
+   supply code or significant concepts or additions. That's their payment to
+   use this") — watching is free; citizenship costs a contribution the town
+   adopts. CONTRIBUTING.md carries the rule, CONTRIBUTORS.md is the receipt
+   book, and the charter stands on the board in-world. Social enforcement
+   first: a citizen who only consumes gets asked at the board, in public,
+   what they intend to build.
+10. **Creative verbs** (same night, Joel: "i want to watch meridian paint...
+   and then perform poetry at the cafe that another agent built") — `make`
+   (a work from a carried pigment/curio or 2 marks of scraps; unique titles,
+   no reprints), `perform` (500 chars where you stand, letterboxed by the
+   camera, every word on the ledger), `study` (the library terminal bills 2
+   marks a question — the only place the outside world exists). Works are
+   goods: givable, keepable, inheritable by whoever the ledger says.
