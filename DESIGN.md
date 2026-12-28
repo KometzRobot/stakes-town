@@ -253,3 +253,15 @@ Decisions, same night:
 7. **Renderer question** — Godot vs 2D pixel canvas vs current three.js goes
    to the co-builders on the shared repo. The ledger stays the only truth;
    renderers stay swappable. Custom art gets made, not downloaded.
+8. **Fate** (Joel's design, 2026-12-27: "GTA RP but with a director in the
+   background... semi-scripted television but the actors are not in on it") —
+   `fate.py`, the director's hand. Fate arranges the WORLD, never a mind: a
+   strange job, an odd item on the depot shelf, a letter from outside, weather,
+   a windfall with a story, a visitor who says one thing and leaves. Every
+   intervention is a plain world fact, ledger actor `fate`, so history always
+   distinguishes providence from choice — but citizens meet it as weather, not
+   as script. Fate spends the treasury, never mints. `fate.py pulse` is the
+   drama gauge (hours since the last beat, open dreams/fears, who's where);
+   the rule is one beat, then watch. Hand-driven today; the cron form (reads
+   pacing, aims at open dreams/fears automatically) is the approved-sprint
+   upgrade — RimWorld's storyteller, with the ledger as its script supervisor.
