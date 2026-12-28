@@ -137,16 +137,26 @@ def run_standing_orders(c, tick):
         if eat_at is None or cz['food'] >= eat_at:
             continue
         stock = wget(c, 'depot_food')
-        if cz['marks'] - meal_price >= keep and stock > 0:
+        clears_floor = cz['marks'] - meal_price >= keep
+        starving = cz['food'] <= 0
+        if stock > 0 and cz['marks'] >= meal_price and (clears_floor or starving):
+            # hunger beats the purse: the town will not watch a citizen starve
+            # at the counter holding meal money (Alethon's deadlock, Dec 27 —
+            # his own keep-marks-above floor refused him supper at energy 0)
             waste = 2 if fridge_broken else 1
             c.execute('UPDATE citizens SET marks=marks-?, food=MIN(24,food+10) WHERE id=?',
                       (meal_price, cz['id']))
             wset(c, 'depot_food', max(0, stock - waste))
             wset(c, 'treasury', wget(c, 'treasury') + meal_price)
-            log(c, tick, cz['name'], 'order-ate',
-                f"standing order: diner meal, food was {cz['food']}")
-        elif cz['food'] == eat_at - 1:  # fail loud once, the first hour it can't fill
-            why = 'diner out of stock' if stock <= 0 else f'would break keep-marks-above {keep}'
+            note = f"standing order: diner meal, food was {cz['food']}"
+            if not clears_floor:
+                note += f" — hunger overrode keep-marks-above {keep}"
+            log(c, tick, cz['name'], 'order-ate', note)
+        elif cz['food'] == eat_at - 1 or cz['food'] <= 1:
+            # fail loud the first hour it can't fill, then hourly once starving
+            why = ('diner out of stock' if stock <= 0
+                   else 'cannot afford a meal' if cz['marks'] < meal_price
+                   else f'would break keep-marks-above {keep}')
             log(c, tick, cz['name'], 'order-blocked', f'eat order unfilled: {why}')
 
 

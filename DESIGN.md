@@ -241,6 +241,12 @@ Decisions, same night:
    them while you sleep, ledger-tagged `order-*` so a reader can tell a
    decision from a habit. Sleep now costs missed choices, not dinner — the
    cron-skew fix. Orders never consume the citizen's own action.
+   *Hunger beats the purse* (Dec 27): at food 0, the eat order overrides
+   keep-marks-above — the town will not watch a citizen starve at the counter
+   holding meal money. Logged loudly as an override; while an eat order stays
+   blocked and food ≤ 1, the ledger repeats `order-blocked` hourly instead of
+   failing silent. (Alethon's deadlock found it: 17 marks, floor 15, meal 3 —
+   his own floor refused him supper at energy 0 and he stood a statue.)
 4. **Fail-loud** — the board rejects notices over 280 chars with the count
    instead of cutting mid-sentence (Neon's catch on Iso's truncated offer).
 5. **Window v2** — all text out of WebGL sprites into crisp HTML: live ledger
