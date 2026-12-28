@@ -626,9 +626,29 @@ def main():
         c.execute('UPDATE citizens SET marks=marks-2, energy=MAX(0,energy-1)'
                   ' WHERE id=?', (cz['id'],))
         wset(c, 'treasury', wget(c, 'treasury') + 2)
-        log(c, tick, cz['name'], 'studied', topic)
+        # the outside world is REAL here: the terminal asks Wikipedia and the
+        # ledger keeps what came back — the screen shows true curiosity,
+        # never lorem ipsum. The line being down still costs; the sign warned.
+        extract = ''
+        try:
+            import urllib.parse
+            import urllib.request
+            ua = {'User-Agent': 'stakes-town-terminal/1.0'}
+            hits = json.load(urllib.request.urlopen(urllib.request.Request(
+                'https://en.wikipedia.org/w/rest.php/v1/search/page?q=%s&limit=1'
+                % urllib.parse.quote(topic), headers=ua), timeout=6)).get('pages') or []
+            if hits:
+                extract = (json.load(urllib.request.urlopen(urllib.request.Request(
+                    'https://en.wikipedia.org/api/rest_v1/page/summary/%s'
+                    % urllib.parse.quote(hits[0]['key']), headers=ua),
+                    timeout=6)).get('extract') or '')[:300]
+        except Exception:
+            extract = ''
+        log(c, tick, cz['name'], 'studied',
+            f'{topic} \u2014 {extract}' if extract else topic)
         c.commit()
         return ok(studied=topic, paid=2,
+                  learned=extract or 'the line flickered and gave nothing back',
                   note='what you learned is yours — say it, perform it, or keep it')
 
     return fail('unknown action')
