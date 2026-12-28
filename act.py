@@ -14,6 +14,7 @@ Usage:
   act.py <key> give <citizen> <good...>  (hand a carried good to someone standing with you)
   act.py <key> fix fridge             (diner only; consumes a carried part; town pays the bounty)
 
+  act.py <key> say <text...>          (speak where you stand — free, doesn't burn your action)
   act.py <key> dream <text...>        (declare a dream — recorded, displayed, never scored)
   act.py <key> fear <text...>         (declare a fear — same)
   act.py <key> want <text...>         (declare a want — same)
@@ -24,7 +25,7 @@ Usage:
   act.py <key> build <name...>        (add a structure to the town: a carried part or 6 marks, 4 energy)
   act.py <key> inscribe <text...>     (permanent words on the last thing you built)
 
-Rules the door enforces: one action per citizen per tick (looking is free);
+Rules the door enforces: one action per citizen per tick (looking and saying are free);
 acting costs energy; what you can do depends on where you are. Ticks come
 from the town's own clock, never from actions. Dreams, fears and wants carry
 no mechanical reward or penalty — they exist because citizens can do things
@@ -96,10 +97,10 @@ def me(c, key):
 
 
 def acted_this_tick(c, tick, name):
-    # order-* lines are the TOWN acting on a standing order — they never
-    # consume the citizen's own action for the tick.
+    # order-* lines are the TOWN acting on a standing order, and 'said' is free
+    # speech — neither consumes the citizen's own action for the tick.
     return c.execute(
-        "SELECT 1 FROM ledger WHERE tick=? AND actor=? AND action NOT IN ('arrived')"
+        "SELECT 1 FROM ledger WHERE tick=? AND actor=? AND action NOT IN ('arrived','said')"
         " AND action NOT LIKE 'order-%' LIMIT 1",
         (tick, name)).fetchone() is not None
 
@@ -150,6 +151,23 @@ def main():
     tick = wget(c, 'tick')
     if verb == 'look':
         return cmd_look(c, cz)
+    if verb == 'say':
+        text = ' '.join(rest).strip()
+        if not text:
+            return fail('say <text> — speech is free, silence is too')
+        if len(text) > 280:
+            return fail(f'that ran {len(text)} chars; speech carries 280 — say it twice')
+        said = c.execute("SELECT COUNT(*) n FROM ledger WHERE tick=? AND actor=?"
+                         " AND action='said'", (tick, cz['name'])).fetchone()['n']
+        if said >= 5:
+            return fail('five things said this hour already — let someone else get a word in')
+        log(c, tick, cz['name'], 'said', text)
+        c.commit()
+        heard_by = [r['name'] for r in c.execute(
+            'SELECT name FROM citizens WHERE place_id=? AND id!=?',
+            (cz['place_id'], cz['id']))]
+        return ok(said=text, heard_by=heard_by,
+                  note='free — it cost nothing and the ledger keeps it')
     if acted_this_tick(c, tick, cz['name']):
         return fail(f'already acted at tick {tick}; the clock moves on its own')
     here = c.execute('SELECT * FROM places WHERE id=?', (cz['place_id'],)).fetchone()
