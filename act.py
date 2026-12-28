@@ -155,10 +155,34 @@ def paint_strokes(title, artist, tick, material):
             line([(cx + ox - seg / 2, cy + oy), (cx + ox + seg / 2, cy + oy)],
                  col(hue, sat * 0.12, 0.93 - rng.random() * 0.08), rng.randint(6, 11))
 
-    # the subject: one dark prairie thing on the horizon
+    # the subject: one dark prairie thing on the horizon.
+    # The title gets a vote — a canvas called "Chinook Arch" paints one.
     ink = col(hue, 0.25, 0.12)
     kind = rng.choice(['elevator', 'tree', 'posts', 'poles'])
-    if kind == 'elevator':
+    tl = title.lower()
+    for word, forced in (('arch', 'arch'), ('chinook', 'arch'),
+                         ('elevator', 'elevator'), ('grain', 'elevator'),
+                         ('tree', 'tree'), ('pole', 'poles'),
+                         ('post', 'posts'), ('fence', 'posts')):
+        if word in tl:
+            kind = forced
+            break
+    if kind == 'arch':
+        # the chinook arch: a dark cloud bank over the mountains whose
+        # underside is one clean bow, pale clear sky beneath the curve
+        ay = horizon * rng.uniform(0.42, 0.52)
+        bow = 24 + rng.random() * 10
+        def edge(x):
+            t = (x / W) - 0.5
+            return ay - bow * (1 - (2 * t) * (2 * t))
+        for j in range(5):  # stacked dark bands above the bow
+            pts = [(x, edge(x) - 8 - j * 9 + rng.uniform(-2, 2))
+                   for x in range(-8, W + 9, 20)]
+            line(pts, col(hue + drift, sat * 0.55, 0.16 + j * 0.03), 13)
+        # the lit seam under the bank — the arch itself
+        pts = [(x, edge(x) + rng.uniform(-1, 1)) for x in range(-8, W + 9, 20)]
+        line(pts, col(hue + 0.05, sat * 0.25, 0.92), 5)
+    elif kind == 'elevator':
         bx, bw, bh = rng.uniform(40, W - 80), 26, 44
         for yy in range(int(horizon - bh), int(horizon), 4):
             line([(bx, yy), (bx + bw, yy)], ink, 5)
@@ -582,16 +606,20 @@ def main():
             return fail('a work needs a carried pigment/curio or 2 marks of scraps')
         c.execute('UPDATE citizens SET energy=MAX(0,energy-?) WHERE id=?',
                   (cost, cz['id']))
-        art = paint_strokes(title, cz['name'],
-                            tick, material['name'] if material else 'scraps')
+        # Only pigment makes a painting. A jar, a shelf, a sign is a good —
+        # it does not get a canvas (that lie is what a 3/10 demo looks like).
+        is_painting = bool(material and material['kind'] == 'pigment')
+        art = (paint_strokes(title, cz['name'], tick, material['name'])
+               if is_painting else None)
         c.execute('INSERT INTO goods (kind, name, owner_id, made_tick, art) VALUES '
                   "('work',?,?,?,?)",
-                  (title, cz['id'], tick, json.dumps(art, separators=(',', ':'))))
+                  (title, cz['id'], tick,
+                   json.dumps(art, separators=(',', ':')) if art else None))
         log(c, tick, cz['name'], 'made',
             f"\u201c{title}\u201d ({how}), at {here['name']}")
         c.commit()
-        return ok(made=title, cost=how, energy=cost,
-                  painted=len(art['strokes']),
+        extra = {'painted': len(art['strokes'])} if art else {}
+        return ok(made=title, cost=how, energy=cost, **extra,
                   note='it is in your hands — give it, keep it, or let it speak for you')
 
     if verb == 'perform':
