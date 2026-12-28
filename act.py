@@ -85,6 +85,112 @@ def place_of(c, name):
     return c.execute('SELECT * FROM places WHERE name=?', (name,)).fetchone()
 
 
+def paint_strokes(title, artist, tick, material):
+    """Every made work IS a painting: a seeded stroke list stored on the good,
+    replayed live in the window as it was painted. The seed is the act itself
+    (title, hand, hour) so the work is reproducible — real data, never a prop."""
+    import colorsys
+    import random
+    rng = random.Random(f'{title}|{artist}|{tick}')
+    W, H = 320, 240
+    mat = (material or '').lower()
+    if 'sky' in mat or 'blue' in mat:
+        hue, sat = 0.58, 0.45           # prairie dusk
+    elif 'curio' in mat:
+        hue, sat = 0.07, 0.50           # warm amber
+    elif 'scrap' in mat:
+        hue, sat = 0.10, 0.14           # ash and rust
+    else:
+        hue, sat = rng.random(), 0.40 + rng.random() * 0.25
+
+    def col(h, s, v):
+        r, g, b = colorsys.hsv_to_rgb(h % 1.0, max(0.0, min(1.0, s)),
+                                      max(0.0, min(1.0, v)))
+        return '#%02x%02x%02x' % (int(r * 255), int(g * 255), int(b * 255))
+
+    strokes = []
+
+    def line(pts, c, w):
+        strokes.append({'p': [[int(x), int(y)] for x, y in pts], 'c': c, 'w': int(w)})
+
+    horizon = int(H * (0.55 + rng.random() * 0.18))
+    drift = (rng.random() - 0.5) * 0.10
+
+    # sky wash: broad passes, dark zenith to pale horizon
+    n = 12
+    for i in range(n):
+        t = i / (n - 1)
+        y = 6 + t * (horizon - 10)
+        pts = [(x, y + rng.uniform(-2.5, 2.5)) for x in range(-8, W + 9, 32)]
+        line(pts, col(hue + drift * t, sat * (1 - 0.5 * t), 0.24 + 0.62 * t),
+             horizon // n + 10)
+
+    # ground: darker passes toward the viewer
+    ghue = (hue + 0.42) % 1.0
+    m = 7
+    for i in range(m):
+        t = i / (m - 1)
+        y = horizon + 2 + t * (H - horizon - 4)
+        pts = [(x, y + rng.uniform(-1.5, 1.5)) for x in range(-8, W + 9, 40)]
+        line(pts, col(ghue, 0.30 - 0.10 * t, 0.40 - 0.24 * t),
+             (H - horizon) // m + 8)
+
+    # one thin pale cut where land meets sky
+    line([(0, horizon), (W, horizon + rng.uniform(-2, 2))], col(hue, sat * 0.3, 0.88), 3)
+
+    # low light: sun or moon, three stacked daubs
+    sx = rng.uniform(40, W - 40)
+    sy = rng.uniform(horizon * 0.25, horizon * 0.75)
+    for rr in (7, 5, 3):
+        line([(sx - rr, sy), (sx + rr, sy)], col(hue + drift, sat * 0.15, 0.97), rr * 2)
+
+    # clouds: a few masses of short fat daubs
+    for _ in range(rng.randint(2, 4)):
+        cx, cy = rng.uniform(30, W - 30), rng.uniform(18, horizon * 0.6)
+        cw = rng.uniform(22, 60)
+        for _ in range(rng.randint(4, 8)):
+            ox = rng.uniform(-cw, cw)
+            oy = rng.uniform(-7, 7) * (1 - abs(ox) / (cw + 1))
+            seg = rng.uniform(8, 22)
+            line([(cx + ox - seg / 2, cy + oy), (cx + ox + seg / 2, cy + oy)],
+                 col(hue, sat * 0.12, 0.93 - rng.random() * 0.08), rng.randint(6, 11))
+
+    # the subject: one dark prairie thing on the horizon
+    ink = col(hue, 0.25, 0.12)
+    kind = rng.choice(['elevator', 'tree', 'posts', 'poles'])
+    if kind == 'elevator':
+        bx, bw, bh = rng.uniform(40, W - 80), 26, 44
+        for yy in range(int(horizon - bh), int(horizon), 4):
+            line([(bx, yy), (bx + bw, yy)], ink, 5)
+        line([(bx - 2, horizon - bh), (bx + bw / 2, horizon - bh - 12),
+              (bx + bw + 2, horizon - bh)], ink, 4)
+        line([(bx + bw, horizon - bh + 8), (bx + bw + 12, horizon - 6)], ink, 4)
+    elif kind == 'tree':
+        bx, lean = rng.uniform(30, W - 30), rng.uniform(-14, 14)
+        line([(bx, horizon), (bx + lean * 0.4, horizon - 16),
+              (bx + lean, horizon - 30)], ink, 4)
+        for _ in range(5):
+            a = rng.uniform(-1, 1)
+            line([(bx + lean * 0.7, horizon - 24 + a * 4),
+                  (bx + lean + a * 16, horizon - 34 + a * 8)], ink, 2)
+    elif kind == 'posts':
+        for k in range(7):
+            px = 20 + k * (W - 40) / 6 + rng.uniform(-4, 4)
+            line([(px, horizon + 8 + k * 6), (px, horizon + 8 + k * 6 - (14 - k * 0.8))],
+                 ink, 3)
+    else:
+        for k in range(4):
+            px = 30 + k * (W - 60) / 3
+            ph = 34 - k * 3
+            line([(px, horizon), (px, horizon - ph)], ink, 3)
+            line([(px - 9, horizon - ph + 5), (px + 9, horizon - ph + 5)], ink, 2)
+
+    # maker's flick, bottom-right
+    line([(W - 26, H - 12), (W - 12, H - 16)], col(hue, sat * 0.5, 0.85), 2)
+
+    return {'w': W, 'h': H, 'bg': col(hue, sat * 0.5, 0.18), 'strokes': strokes}
+
+
 def cmd_join(name):
     c = db()
     if c.execute('SELECT 1 FROM citizens WHERE name=?', (name,)).fetchone():
@@ -476,12 +582,16 @@ def main():
             return fail('a work needs a carried pigment/curio or 2 marks of scraps')
         c.execute('UPDATE citizens SET energy=MAX(0,energy-?) WHERE id=?',
                   (cost, cz['id']))
-        c.execute('INSERT INTO goods (kind, name, owner_id, made_tick) VALUES '
-                  "('work',?,?,?)", (title, cz['id'], tick))
+        art = paint_strokes(title, cz['name'],
+                            tick, material['name'] if material else 'scraps')
+        c.execute('INSERT INTO goods (kind, name, owner_id, made_tick, art) VALUES '
+                  "('work',?,?,?,?)",
+                  (title, cz['id'], tick, json.dumps(art, separators=(',', ':'))))
         log(c, tick, cz['name'], 'made',
             f"\u201c{title}\u201d ({how}), at {here['name']}")
         c.commit()
         return ok(made=title, cost=how, energy=cost,
+                  painted=len(art['strokes']),
                   note='it is in your hands — give it, keep it, or let it speak for you')
 
     if verb == 'perform':

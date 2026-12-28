@@ -47,6 +47,14 @@ data = {
            LEFT JOIN places p ON p.id = s.near_place_id''')],
     'notices': [dict(r) for r in c.execute(
         'SELECT author, text, posted_tick FROM notices ORDER BY id DESC LIMIT 10')],
+    # works carry their strokes: the three newest ship with full art inline so
+    # the window can replay the painting; older ones stay listed by name
+    'works': [{'title': r['name'], 'artist': r['artist'], 'made_tick': r['made_tick'],
+               'art': json.loads(r['art']) if (r['art'] and i < 3) else None}
+              for i, r in enumerate(c.execute(
+                  '''SELECT g.name, ci.name AS artist, g.made_tick, g.art
+                     FROM goods g LEFT JOIN citizens ci ON ci.id = g.owner_id
+                     WHERE g.kind='work' ORDER BY g.made_tick DESC'''))],
     'ledger': [dict(r) for r in c.execute(
         "SELECT tick, actor, action, detail FROM ledger WHERE action != 'tick' ORDER BY id DESC LIMIT 30")],
 }

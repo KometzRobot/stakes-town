@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS rooms (
     rent INTEGER, paid_through_week INTEGER, locked INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS goods (
     id INTEGER PRIMARY KEY, kind TEXT, name TEXT, owner_id INTEGER,
-    place_id INTEGER, made_tick INTEGER, spoils INTEGER);
+    place_id INTEGER, made_tick INTEGER, spoils INTEGER,
+    art TEXT);  -- works carry their own strokes: the painting is data
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY, place_id INTEGER, descr TEXT, pay INTEGER,
     effort INTEGER, taken_by INTEGER, done_tick INTEGER);

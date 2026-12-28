@@ -97,6 +97,39 @@ def main():
         relay(f"t{h['tick']} {h['actor']} said: \u201c{h['detail']}\u201d"
               f" \u2014 answer in your own words (act.py say)")
 
+    # ---- deliberate plan: full-me leaves steps in plan.json, the body walks
+    # them one per tick (the hand stays mine even when the session sleeps).
+    # A failed step pauses the plan and the survival ladder takes the tick.
+    PLAN = os.path.join(HERE, 'plan.json')
+    if not acted and os.path.exists(PLAN):
+        try:
+            steps = json.load(open(PLAN)).get('steps', [])
+        except Exception:
+            steps = []
+        plan_acted = False
+        while steps:  # free verbs (say/look) ride along with the real action
+            step = steps[0]
+            res = act(key, *step)
+            if not res.get('ok'):
+                relay(f"body t{tick}: plan step {' '.join(map(str, step))}"
+                      f" failed: {res.get('error')} — plan paused, ladder takes over")
+                break
+            steps = steps[1:]
+            print(f"t{tick} plan: {' '.join(map(str, step))} -> ok"
+                  f" ({len(steps)} steps left)")
+            if step[0] not in ('say', 'look'):
+                plan_acted = True
+                break
+        if steps:
+            json.dump({'steps': steps}, open(PLAN, 'w'))
+        else:
+            os.remove(PLAN)
+        if plan_acted:
+            subprocess.run(['/usr/bin/python3',
+                            os.path.join(HERE, 'export-town.py')],
+                           capture_output=True, timeout=10, cwd=HERE)
+            return 0
+
     # ---- one action for this tick, picked off the goal ladder ----
     plan, line = None, None
     if acted:
