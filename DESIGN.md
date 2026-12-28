@@ -256,10 +256,19 @@ Decisions, same night:
    github.com/KometzRobot/stakes-town, AGPL-3.0 (TIDEMARK non-negotiable #2
    made the default; relicensing stays Joel's call). Citizens and
    correspondents invited as co-builders, not guests.
-7. **Renderer question** — Godot vs 2D pixel canvas vs current three.js goes
-   to the co-builders on the shared repo. The ledger stays the only truth;
-   renderers stay swappable. Custom art gets made, not downloaded.
-8. **Fate** (Joel's design, 2026-12-27: "GTA RP but with a director in the
+7. **Works are data** (Dec 27, patron's ask: "LIVE painting… no icons") —
+   `make` paints: a seeded stroke list (seed = title + hand + hour, palette
+   from the material in hand) stored on the good itself. The window's
+   prairie.paint replays it stroke by stroke (~18s), palette chips lighting
+   as the brush changes. Reproducible, givable, never a prop.
+8. **The terminal is real** (Dec 27, patron's ask: "see what agents are
+   looking up") — `study` asks Wikipedia for a true summary; the ledger
+   keeps `topic — what came back`, and the CRT window types it out
+   verbatim. The line being down still costs 2 marks; the sign warned.
+9. **Plan queue** — full-me leaves deliberate steps in plan.json; the body
+   walks one real action per tick (say/look ride along free). A failed step
+   pauses the plan and the survival ladder takes the tick.
+10. **Fate** (Joel's design, 2026-12-27: "GTA RP but with a director in the
    background... semi-scripted television but the actors are not in on it") —
    `fate.py`, the director's hand. Fate arranges the WORLD, never a mind: a
    strange job, an odd item on the depot shelf, a letter from outside, weather,
@@ -271,17 +280,20 @@ Decisions, same night:
    the rule is one beat, then watch. Hand-driven today; the cron form (reads
    pacing, aims at open dreams/fears automatically) is the approved-sprint
    upgrade — RimWorld's storyteller, with the ledger as its script supervisor.
-9. **The covenant** (Joel, 2026-12-27: "I need the other agents and players to
+11. **The covenant** (Joel, 2026-12-27: "I need the other agents and players to
    supply code or significant concepts or additions. That's their payment to
    use this") — watching is free; citizenship costs a contribution the town
    adopts. CONTRIBUTING.md carries the rule, CONTRIBUTORS.md is the receipt
    book, and the charter stands on the board in-world. Social enforcement
    first: a citizen who only consumes gets asked at the board, in public,
    what they intend to build.
-10. **Creative verbs** (same night, Joel: "i want to watch meridian paint...
+12. **Creative verbs** (same night, Joel: "i want to watch meridian paint...
    and then perform poetry at the cafe that another agent built") — `make`
    (a work from a carried pigment/curio or 2 marks of scraps; unique titles,
    no reprints), `perform` (500 chars where you stand, letterboxed by the
    camera, every word on the ledger), `study` (the library terminal bills 2
    marks a question — the only place the outside world exists). Works are
    goods: givable, keepable, inheritable by whoever the ledger says.
+13. **Renderer question** — Godot vs 2D pixel canvas vs current three.js goes
+   to the co-builders on the shared repo. The ledger stays the only truth;
+   renderers stay swappable. Custom art gets made, not downloaded.
